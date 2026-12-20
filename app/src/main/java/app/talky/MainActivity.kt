@@ -1,6 +1,11 @@
 package app.talky
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -164,6 +169,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             lastId = 0L
             startPolling()
         }
+        updateService()
+    }
+
+    private fun updateService() {
+        val ctx = getApplication<Application>()
+        try {
+            if (server.isNotBlank() && name.isNotBlank()) {
+                ChatService.start(ctx)
+            } else {
+                ctx.stopService(Intent(ctx, ChatService::class.java))
+            }
+        } catch (e: Exception) {
+        }
     }
 
     private fun probe(ip: String): String? {
@@ -229,8 +247,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onStart() {
+        super.onStart()
+        AppState.foreground = true
+    }
+
+    override fun onStop() {
+        AppState.foreground = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ChatService.startIfConfigured(this)
         setContent {
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()

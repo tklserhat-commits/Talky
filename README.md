@@ -26,3 +26,9 @@ Hinweis: Ohne https wird das Passwort unverschlüsselt übertragen (im Heimnetz 
 
 ## Server suchen (ab 0.2)
 Einstellungen → "Server im WLAN suchen" findet einen laufenden Talky-Server (Port 3000) automatisch.
+
+## Benachrichtigungen (ab 0.3)
+Solange ein Server und ein Name eingetragen sind, läuft ein kleiner Hintergrunddienst
+(Dauer-Benachrichtigung "Wartet auf neue Nachrichten") und meldet neue Nachrichten, wenn die App zu ist.
+Beim ersten Start fragt Android nach der Erlaubnis für Benachrichtigungen.
+Falls Android den Dienst beendet: Akku-Optimierung für Talky ausschalten.
