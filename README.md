@@ -1,0 +1,17 @@
+# Talky
+
+Einfache Chat-App für Android (Kotlin + Jetpack Compose).
+
+## APK
+Jeder Push baut die APK per GitHub Actions. Download unter **Releases → latest → Talky.apk**
+(oder in Termux: `gh release download latest -p Talky.apk --clobber`).
+
+## Chatten mit anderen
+Ohne Server läuft Talky im Offline-Modus (Nachrichten bleiben nur auf dem Handy).
+Für echten Chat den Server starten (z. B. in Termux, Node.js nötig: `pkg install nodejs`):
+
+    node server/server.js
+
+Dann in der App oben rechts **Einstellungen** öffnen und die Adresse eintragen,
+z. B. `192.168.0.5:3000` (IP des Handys/Rechners im selben WLAN, in Termux mit `ifconfig` herausfinden).
+Für Chat über das Internet den Server auf einem Host mit öffentlicher Adresse laufen lassen.
