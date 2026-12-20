@@ -15,3 +15,14 @@ Für echten Chat den Server starten (z. B. in Termux, Node.js nötig: `pkg insta
 Dann in der App oben rechts **Einstellungen** öffnen und die Adresse eintragen,
 z. B. `192.168.0.5:3000` (IP des Handys/Rechners im selben WLAN, in Termux mit `ifconfig` herausfinden).
 Für Chat über das Internet den Server auf einem Host mit öffentlicher Adresse laufen lassen.
+
+## Passwort (ab 0.2)
+Server mit Passwort starten:
+
+    PASSWORD=meinpasswort node server/server.js
+
+Das gleiche Passwort in der App unter Einstellungen eintragen.
+Hinweis: Ohne https wird das Passwort unverschlüsselt übertragen (im Heimnetz okay).
+
+## Server suchen (ab 0.2)
+Einstellungen → "Server im WLAN suchen" findet einen laufenden Talky-Server (Port 3000) automatisch.

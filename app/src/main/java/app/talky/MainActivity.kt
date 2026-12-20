@@ -53,6 +53,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -70,6 +79,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var name by mutableStateOf(prefs.getString("name", "") ?: "")
         private set
     var server by mutableStateOf(prefs.getString("server", "") ?: "")
+        private set
+    var password by mutableStateOf(prefs.getString("password", "") ?: "")
         private set
     var status by mutableStateOf("")
         private set
@@ -94,6 +105,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             c.requestMethod = method
             c.connectTimeout = 4000
             c.readTimeout = 4000
+            if (password.isNotEmpty()) c.setRequestProperty("X-Talky-Key", password)
             if (body != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -137,19 +149,63 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             status = "Verbunden"
         } catch (e: Exception) {
-            status = "Keine Verbindung zum Server"
+            status = if (e.message == "HTTP 401") "Falsches Passwort" else "Keine Verbindung zum Server"
         }
     }
 
-    fun saveSettings(newName: String, newServer: String) {
-        val serverChanged = newServer.trim() != server.trim()
+    fun saveSettings(newName: String, newServer: String, newPassword: String) {
+        val serverChanged = newServer.trim() != server.trim() || newPassword != password
         name = newName.trim()
         server = newServer.trim()
-        prefs.edit().putString("name", name).putString("server", server).apply()
+        password = newPassword
+        prefs.edit().putString("name", name).putString("server", server).putString("password", password).apply()
         if (serverChanged) {
             messages.clear()
             lastId = 0L
             startPolling()
+        }
+    }
+
+    private fun probe(ip: String): String? {
+        return try {
+            val c = URL("http://$ip:3000/ping").openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 400
+                c.readTimeout = 600
+                if (c.responseCode in 200..299) {
+                    val body = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    if (body.contains("talky")) "$ip:3000" else null
+                } else null
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    suspend fun findServer(): String? = withContext(Dispatchers.IO) {
+        val prefixes = mutableSetOf<String>()
+        try {
+            val nis = NetworkInterface.getNetworkInterfaces()
+            if (nis != null) {
+                for (ni in java.util.Collections.list(nis)) {
+                    if (!ni.isUp || ni.isLoopback) continue
+                    for (a in java.util.Collections.list(ni.inetAddresses)) {
+                        if (a is Inet4Address && a.isSiteLocalAddress) {
+                            val h = a.hostAddress
+                            if (h != null) prefixes.add(h.substringBeforeLast('.'))
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+        }
+        val sem = Semaphore(64)
+        coroutineScope {
+            prefixes.flatMap { p ->
+                (1..254).map { i -> async { sem.withPermit { probe("$p.$i") } } }
+            }.awaitAll().firstOrNull { it != null }
         }
     }
 
@@ -166,7 +222,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { http("POST", "${baseUrl()}/messages", body) }
                 fetchOnce()
             } catch (e: Exception) {
-                status = "Senden fehlgeschlagen"
+                status = if (e.message == "HTTP 401") "Falsches Passwort" else "Senden fehlgeschlagen"
             }
         }
     }
@@ -190,7 +246,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun TalkyApp(vm: ChatViewModel = viewModel()) {
     if (vm.name.isBlank()) {
-        WelcomeScreen(onDone = { vm.saveSettings(it, vm.server) })
+        WelcomeScreen(onDone = { vm.saveSettings(it, vm.server, vm.password) })
     } else {
         ChatScreen(vm)
     }
@@ -284,6 +340,10 @@ fun ChatScreen(vm: ChatViewModel) {
     if (showSettings) {
         var n by remember { mutableStateOf(vm.name) }
         var s by remember { mutableStateOf(vm.server) }
+        var p by remember { mutableStateOf(vm.password) }
+        var searching by remember { mutableStateOf(false) }
+        var hint by remember { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("Einstellungen") },
@@ -303,12 +363,41 @@ fun ChatScreen(vm: ChatViewModel) {
                         label = { Text("Server (leer = Offline)") },
                         placeholder = { Text("192.168.0.5:3000") }
                     )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                searching = true
+                                hint = ""
+                                val r = vm.findServer()
+                                if (r != null) {
+                                    s = r
+                                    hint = "Server gefunden"
+                                } else {
+                                    hint = "Kein Server gefunden"
+                                }
+                                searching = false
+                            }
+                        },
+                        enabled = !searching
+                    ) { Text(if (searching) "Suche läuft ..." else "Server im WLAN suchen") }
+                    if (hint.isNotEmpty()) {
+                        Text(hint, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = p,
+                        onValueChange = { p = it },
+                        singleLine = true,
+                        label = { Text("Passwort (falls der Server eins hat)") },
+                        visualTransformation = PasswordVisualTransformation()
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (n.isNotBlank()) vm.saveSettings(n, s)
+                        if (n.isNotBlank()) vm.saveSettings(n, s, p)
                         showSettings = false
                     }
                 ) { Text("Speichern") }

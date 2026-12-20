@@ -1,10 +1,12 @@
 // Talky-Server: kleiner Chat-Server ohne Abhängigkeiten.
-// Start: node server/server.js   (Port ändern: PORT=4000 node server/server.js)
+// Start: node server/server.js
+// Mit Passwort: PASSWORD=geheim node server/server.js   (Port ändern: PORT=4000 ...)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 3000;
+const PASSWORD = process.env.PASSWORD || '';
 const FILE = path.join(__dirname, 'messages.json');
 
 let msgs = [];
@@ -16,7 +18,11 @@ http.createServer((req, res) => {
   const u = new URL(req.url, 'http://localhost');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
+  if (u.pathname === '/ping') return res.end(JSON.stringify({ talky: true, auth: !!PASSWORD }));
+
   if (u.pathname !== '/messages') { res.statusCode = 404; return res.end('{}'); }
+
+  if (PASSWORD && req.headers['x-talky-key'] !== PASSWORD) { res.statusCode = 401; return res.end('{}'); }
 
   if (req.method === 'GET') {
     const since = Number(u.searchParams.get('since')) || 0;
@@ -47,4 +53,4 @@ http.createServer((req, res) => {
 
   res.statusCode = 405;
   res.end('{}');
-}).listen(PORT, '0.0.0.0', () => console.log('Talky-Server läuft auf Port ' + PORT));
+}).listen(PORT, '0.0.0.0', () => console.log('Talky-Server läuft auf Port ' + PORT + (PASSWORD ? ' (mit Passwort)' : ' (OHNE Passwort)')));
